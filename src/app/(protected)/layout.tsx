@@ -1,0 +1,1 @@
+// Protected layout placeholder for Phase 3\nexport default function ProtectedLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <div className=\"min-h-screen bg-gray-50\">\n      {children}\n    </div>\n  );\n}\n

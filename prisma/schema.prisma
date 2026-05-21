@@ -1,0 +1,258 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  PERMIT_COORDINATOR
+  BILLING
+}
+
+enum PermitPackageStatus {
+  DRAFT
+  GATHERING_DOCUMENTS
+  PENDING_REVIEW
+  INCOMPLETE
+  READY_FOR_BILLING
+  SENT_TO_BILLING
+  ARCHIVED
+}
+
+enum AuditAction {
+  USER_CREATED
+  USER_UPDATED
+  CUSTOMER_CREATED
+  CUSTOMER_UPDATED
+  CONTRACTOR_CREATED
+  CONTRACTOR_UPDATED
+  PACKAGE_CREATED
+  PACKAGE_UPDATED
+  PACKAGE_STATUS_CHANGED
+  LOGIN_SUCCESS
+  LOGIN_FAILURE
+}
+
+// Future phases: Document requirements, scope, and status
+enum RequirementScope {
+  GLOBAL
+  COUNTY
+  COUNTY_PERMIT_TYPE
+}
+
+enum RequirementStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model User {
+  id            String      @id @default(cuid())
+  name          String
+  email         String      @unique
+  passwordHash  String
+  role          UserRole    @default(PERMIT_COORDINATOR)
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  createdCustomers Customer[]      @relation("CustomerCreatedBy")
+  createdPackages  PermitPackage[] @relation("PackageCreatedBy")
+  statusChanges    PackageStatusHistory[]
+  auditLogs        AuditLog[]
+  agentActions     AgentActionLog[]
+}
+
+model Customer {
+  id              String   @id @default(cuid())
+  fullName        String
+  companyName     String?
+  phone           String?
+  email           String?
+  serviceAddress1 String?
+  serviceAddress2 String?
+  serviceCity     String?
+  serviceState    String?
+  serviceZip      String?
+  mailingAddress1 String?
+  mailingAddress2 String?
+  mailingCity     String?
+  mailingState    String?
+  mailingZip      String?
+  notes           String?
+  isArchived      Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  createdById     String?
+  createdBy       User?    @relation("CustomerCreatedBy", fields: [createdById], references: [id])
+
+  permitPackages  PermitPackage[]
+}
+
+model Contractor {
+  id                    String   @id @default(cuid())
+  businessName          String
+  contactPerson         String?
+  phone                 String?
+  email                 String?
+  licenseNumber         String?
+  tradeType             String?
+  insuranceExpiresAt    DateTime?
+  licenseExpiresAt      DateTime?
+  notes                 String?
+  isArchived            Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  packageLinks          PermitPackageContractor[]
+}
+
+model PermitPackage {
+  id                    String               @id @default(cuid())
+  packageNumber         String               @unique
+  customerId            String
+  title                 String
+  packageType           String?
+  projectDescription    String?
+  propertyAddress1      String?
+  propertyAddress2      String?
+  propertyCity          String?
+  propertyState         String?
+  propertyZip           String?
+  county                String?
+  city                  String?
+  permitType            String?
+  internalCoordinatorId String?
+  status                PermitPackageStatus  @default(DRAFT)
+  completionPercent     Int                  @default(0)
+  billingReady          Boolean              @default(false)
+  notes                 String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime @updatedAt
+
+  customer              Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdById           String?
+  createdBy             User?                @relation("PackageCreatedBy", fields: [createdById], references: [id])
+
+  contractors           PermitPackageContractor[]
+  statusHistory         PackageStatusHistory[]
+  documents             PackageDocument[]
+  billingSubmissions    BillingSubmission[]
+}
+
+model PermitPackageContractor {
+  id               String        @id @default(cuid())
+  permitPackageId  String
+  contractorId     String
+  isPrimary        Boolean       @default(false)
+  roleLabel        String?
+  createdAt        DateTime      @default(now())
+
+  permitPackage    PermitPackage @relation(fields: [permitPackageId], references: [id], onDelete: Cascade)
+  contractor       Contractor    @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+
+  @@unique([permitPackageId, contractorId])
+}
+
+model PackageStatusHistory {
+  id               String               @id @default(cuid())
+  permitPackageId  String
+  fromStatus       PermitPackageStatus?
+  toStatus         PermitPackageStatus
+  note             String?
+  changedById      String?
+  changedAt        DateTime             @default(now())
+
+  permitPackage    PermitPackage        @relation(fields: [permitPackageId], references: [id], onDelete: Cascade)
+  changedBy        User?                @relation(fields: [changedById], references: [id])
+}
+
+model DocumentRequirement {
+  id               String            @id @default(cuid())
+  name             String
+  description      String?
+  category         String?
+  county           String?
+  permitType       String?
+  isRequired       Boolean           @default(true)
+  scope            RequirementScope  @default(GLOBAL)
+  status           RequirementStatus @default(ACTIVE)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+}
+
+model FileAsset {
+  id               String   @id @default(cuid())
+  storageKey       String
+  originalFilename String
+  mimeType         String?
+  sizeBytes        Int?
+  checksum         String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  packageDocuments PackageDocument[]
+}
+
+model PackageDocument {
+  id                   String   @id @default(cuid())
+  permitPackageId      String
+  requirementId        String?
+  fileAssetId          String?
+  documentType         String
+  displayName          String
+  isRequired           Boolean  @default(true)
+  isUploaded           Boolean  @default(false)
+  isComplete           Boolean  @default(false)
+  isReviewed           Boolean  @default(false)
+  notes                String?
+  uploadedAt           DateTime?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  permitPackage        PermitPackage        @relation(fields: [permitPackageId], references: [id], onDelete: Cascade)
+  requirement          DocumentRequirement? @relation(fields: [requirementId], references: [id])
+  fileAsset            FileAsset?           @relation(fields: [fileAssetId], references: [id])
+}
+
+model BillingSubmission {
+  id               String        @id @default(cuid())
+  permitPackageId  String
+  submittedAt      DateTime?
+  submittedById    String?
+  status           String        @default("PENDING")
+  note             String?
+  createdAt        DateTime      @default(now())
+
+  permitPackage    PermitPackage @relation(fields: [permitPackageId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id               String      @id @default(cuid())
+  userId           String?
+  action           AuditAction
+  entityType       String
+  entityId         String?
+  metadataJson     String?
+  createdAt        DateTime    @default(now())
+
+  user             User?       @relation(fields: [userId], references: [id])
+}
+
+model AgentActionLog {
+  id               String   @id @default(cuid())
+  userId           String?
+  actionName       String
+  targetType       String?
+  targetId         String?
+  inputText        String?
+  outputSummary    String?
+  success          Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  user             User?    @relation(fields: [userId], references: [id])
+}
